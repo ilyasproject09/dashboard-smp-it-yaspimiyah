@@ -1,13 +1,58 @@
-import { BarChart3, Bell, CalendarDays, Megaphone, UserRound } from 'lucide-react';
+import { useState } from 'react';
+import { BarChart3, Bell, CalendarDays, ChevronLeft, ChevronRight, Megaphone, UserRound } from 'lucide-react';
 import { useCollection } from '../lib/crud';
 import {
   activities as seedActivities, announcements as seedAnnouncements, classes as seedClasses,
-  notifications as seedNotifications, subjects as seedSubjects, teachers as seedTeachers,
+  notifications as seedNotifications, calendarEvents as seedCalendar, subjects as seedSubjects, teachers as seedTeachers,
   students as seedStudents,
 } from '../data/dummy';
 import { Badge, Card, PageHeader } from '../components/ui';
 
 const barColors = ['bg-sky-500', 'bg-violet-500', 'bg-amber-500'];
+
+const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const DAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+
+function MiniCalendar({ events }) {
+  const now = new Date();
+  const [cursor, setCursor] = useState({ y: now.getFullYear(), m: now.getMonth() });
+  const { y, m } = cursor;
+  const first = new Date(y, m, 1);
+  const lead = (first.getDay() + 6) % 7;
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const keyOf = (d) => `${String(d).padStart(2, '0')}-${String(m + 1).padStart(2, '0')}-${y}`;
+  const byDate = {};
+  events.forEach((e) => { if (e.date) byDate[String(e.date)] = e; });
+  const move = (d) => setCursor(({ y: yy, m: mm }) => { const t = new Date(yy, mm + d, 1); return { y: t.getFullYear(), m: t.getMonth() }; });
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  const isToday = (d) => now.getFullYear() === y && now.getMonth() === m && now.getDate() === d;
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" onClick={() => move(-1)} className="rounded-full bg-[#ecfdf5] p-1.5 text-[#064e3b]" aria-label="Bulan sebelumnya"><ChevronLeft size={16} /></button>
+        <p className="text-sm font-semibold text-[#064e3b]">{MONTHS[m]} {y}</p>
+        <button type="button" onClick={() => move(1)} className="rounded-full bg-[#ecfdf5] p-1.5 text-[#064e3b]" aria-label="Bulan berikutnya"><ChevronRight size={16} /></button>
+      </div>
+      <div className="mt-3 grid grid-cols-7 gap-1 text-center">
+        {DAYS.map((d) => <span key={d} className="text-[10px] font-semibold uppercase tracking-wide text-[#047857]">{d}</span>)}
+        {cells.map((d, i) => {
+          if (!d) return <span key={'e' + i} />;
+          const ev = byDate[keyOf(d)];
+          return (
+            <span key={d} title={ev ? ev.title : ''} className={`flex aspect-square items-center justify-center rounded-xl text-xs font-semibold ${isToday(d) ? 'bg-[#10b981] text-white' : ev ? 'bg-amber-100 text-amber-800 ring-1 ring-amber-300' : 'text-[#33523f]'}`}>{d}</span>
+          );
+        })}
+      </div>
+      <div className="mt-3 space-y-1.5">
+        {events.filter((e) => { const p = String(e.date || '').split('-'); return p.length === 3 && Number(p[1]) - 1 === m && Number(p[2]) === y; }).slice(0, 3).map((e) => (
+          <p key={e.id} className="truncate text-xs text-[#5f7267]"><span className="font-semibold text-amber-700">{e.date}</span> · {e.title}</p>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const { rows: classes } = useCollection('classes', seedClasses);
@@ -17,6 +62,7 @@ export default function Dashboard() {
   const { rows: announcements } = useCollection('announcements', seedAnnouncements);
   const { rows: activities } = useCollection('activities', seedActivities);
   const { rows: notifications } = useCollection('notifications', seedNotifications);
+  const { rows: calendar } = useCollection('calendarEvents', seedCalendar);
 
   const perClass = classes.map((c) => { const list = students.filter((s) => s.class === c.name); return { name: c.name, total: list.length, male: list.filter((s) => s.gender === 'L').length, female: list.filter((s) => s.gender === 'P').length }; });
   const totalStudents = students.length;
@@ -49,61 +95,30 @@ export default function Dashboard() {
         ))}
       </div>
 
-      <div className="mt-2.5 grid gap-2.5 sm:mt-4 sm:gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      <div className="mt-2.5 grid items-start gap-2.5 sm:mt-4 sm:gap-4 lg:grid-cols-3">
+        <div className="flex flex-col gap-2.5 sm:gap-4 lg:col-span-2">
+        <Card>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-[#064e3b]">Siswa per kelas</h2>
             <Badge tone="green">{unread} notifikasi belum dibaca</Badge>
           </div>
-          <div className="mt-5 space-y-4">
+          <div className="mt-5 space-y-4 sm:space-y-5">
             {perClass.map((c, i) => {
               const total = c.total;
+              const pct = maxStudents ? Math.max(8, Math.round((total / maxStudents) * 100)) : 0;
               return (
-                <div key={c.id} className="grid grid-cols-[64px_1fr_56px] items-center gap-2 sm:grid-cols-[72px_1fr_64px] sm:gap-3">
+                <div key={c.name} className="grid grid-cols-[64px_1fr_72px] items-center gap-3 sm:grid-cols-[80px_1fr_88px]">
                   <span className="text-[13px] font-semibold text-[#064e3b]">{c.name}</span>
-                  <span className="h-3 overflow-hidden rounded-full bg-[#ecfdf5]">
-                    <span className={`block h-full rounded-full ${barColors[i % barColors.length]}`} style={{ width: Math.round((total / maxStudents) * 100) + '%' }} />
-                  </span>
-                  <span className="text-right text-[13px] font-semibold text-[#064e3b]">{total} siswa</span>
+                  <div className="flex h-2.5 items-center overflow-hidden rounded-full bg-[#ecfdf5] sm:h-3">
+                    <div className={`h-full rounded-full ${barColors[i % barColors.length]}`} style={{ width: pct + '%' }} />
+                  </div>
+                  <span className="text-right text-[13px] font-semibold whitespace-nowrap text-[#064e3b]">{total} siswa</span>
                 </div>
               );
             })}
             {perClass.length === 0 && <p className="text-sm text-[#6b7c72]">Belum ada data kelas. Tambah kelas di menu Data Master.</p>}
           </div>
           <p className="mt-4 text-xs text-[#6b7c72]">Jumlah tiap kelas dihitung langsung dari Data Siswa, jadi selalu sama dengan halaman Data Siswa. Laki-laki dan perempuan tampil pada Data Kelas.</p>
-        </Card>
-
-        <Card>
-          <h2 className="flex items-center gap-2 font-semibold text-[#064e3b]"><Bell size={18} className="text-[#10b981]" /> Notifikasi terbaru</h2>
-          <div className="mt-3 space-y-3">
-            {notifications.slice(0, 4).map((n) => (
-              <div key={n.id} className="rounded-2xl bg-[#ecfdf5] p-3">
-                <p className="text-[13px] font-semibold text-[#064e3b]">{n.title}</p>
-                <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-[#5f7267]">{n.message}</p>
-                <p className="mt-1 text-[11px] font-semibold text-[#10b981]">{n.time}</p>
-              </div>
-            ))}
-            {notifications.length === 0 && <p className="text-sm text-[#6b7c72]">Belum ada notifikasi.</p>}
-          </div>
-        </Card>
-      </div>
-
-      <div className="mt-2.5 grid gap-2.5 sm:mt-4 sm:gap-4 lg:grid-cols-2">
-        <Card>
-          <h2 className="font-semibold text-[#064e3b]">Pengumuman terbaru</h2>
-          <div className="mt-3 space-y-3">
-            {announcements.slice(0, 3).map((a) => (
-              <article key={a.id} className="rounded-2xl border border-[#d1fae5] p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-[#064e3b]">{a.title}</h3>
-                  <Badge>{a.category}</Badge>
-                </div>
-                <p className="mt-1 line-clamp-2 text-[13px] leading-5 text-[#5f7267]">{a.excerpt}</p>
-                <p className="mt-1 text-[11px] font-semibold text-[#10b981]">{a.date}</p>
-              </article>
-            ))}
-            {announcements.length === 0 && <p className="text-sm text-[#6b7c72]">Belum ada pengumuman.</p>}
-          </div>
         </Card>
 
         <Card>
@@ -123,6 +138,48 @@ export default function Dashboard() {
             ))}
             {activities.length === 0 && <p className="text-sm text-[#6b7c72]">Belum ada kegiatan.</p>}
           </div>
+        </Card>
+        </div>
+
+        <Card>
+          <h2 className="flex items-center gap-2 font-semibold text-[#064e3b]"><Bell size={18} className="text-[#10b981]" /> Notifikasi terbaru</h2>
+          <div className="mt-3 space-y-3">
+            {notifications.slice(0, 4).map((n) => (
+              <div key={n.id} className="rounded-2xl bg-[#ecfdf5] p-3">
+                <p className="text-[13px] font-semibold text-[#064e3b]">{n.title}</p>
+                <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-[#5f7267]">{n.message}</p>
+                <p className="mt-1 text-[11px] font-semibold text-[#10b981]">{n.time}</p>
+              </div>
+            ))}
+            {notifications.length === 0 && <p className="text-sm text-[#6b7c72]">Belum ada notifikasi.</p>}
+          </div>
+        </Card>
+      </div>
+
+      <div className="mt-2.5 grid items-start gap-2.5 sm:mt-4 sm:gap-4 lg:grid-cols-2">
+        <Card>
+          <h2 className="font-semibold text-[#064e3b]">Pengumuman terbaru</h2>
+          <div className="mt-3 space-y-3">
+            {announcements.slice(0, 3).map((a) => (
+              <article key={a.id} className="rounded-2xl border border-[#d1fae5] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[#064e3b]">{a.title}</h3>
+                  <Badge>{a.category}</Badge>
+                </div>
+                <p className="mt-1 line-clamp-2 text-[13px] leading-5 text-[#5f7267]">{a.excerpt}</p>
+                <p className="mt-1 text-[11px] font-semibold text-[#10b981]">{a.date}</p>
+              </article>
+            ))}
+            {announcements.length === 0 && <p className="text-sm text-[#6b7c72]">Belum ada pengumuman.</p>}
+          </div>
+        </Card>
+
+        <Card>
+          <h2 className="flex items-center gap-2 font-semibold text-[#064e3b]"><CalendarDays size={18} className="text-[#10b981]" /> Kalender</h2>
+          <div className="mt-3">
+            <MiniCalendar events={calendar} />
+          </div>
+          <p className="mt-3 text-xs leading-5 text-[#6b7c72]">Tanggal berwarna kuning memiliki agenda. Arahkan kursor untuk melihat judul agenda. Tombol panah mengganti bulan.</p>
         </Card>
       </div>
     </div>
